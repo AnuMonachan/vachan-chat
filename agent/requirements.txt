@@ -1,0 +1,6 @@
+starlette
+uvicorn
+google-genai
+mcp
+httpx
+python-dotenv

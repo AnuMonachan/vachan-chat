@@ -1,0 +1,1048 @@
+[
+  {
+    "name": "test",
+    "description": "tests if app is running and the DB connection is active",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "form_login_v2_ai_token_post",
+    "description": "An additional login option using form input",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "grant_type": {
+          "type": "STRING"
+        },
+        "username": {
+          "type": "STRING"
+        },
+        "password": {
+          "type": "STRING"
+        },
+        "scope": {
+          "type": "STRING"
+        },
+        "client_id": {
+          "type": "STRING"
+        },
+        "client_secret": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "username",
+        "password"
+      ]
+    }
+  },
+  {
+    "name": "transcribe_audio_v2_ai_model_audio_transcribe_post",
+    "description": "Audio Transcription\n* This endpoint transcribes one or more audio files into text.\n* Available transcription models can be retrieved via the GET /models API. \nThe default model is mms-1b-all.\n* The tr",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "mms-1b-all",
+            "mms-finetuned"
+          ]
+        },
+        "transcription_language": {
+          "type": "STRING"
+        },
+        "generate_timestamp": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "timestamp_file_format": {
+          "type": "STRING",
+          "enum": [
+            "srt",
+            "vtt"
+          ],
+          "description": "Supported timestamp file formats"
+        },
+        "files": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "transcription_language",
+        "files"
+      ]
+    }
+  },
+  {
+    "name": "translate_text_v2_ai_model_text_translate_post",
+    "description": "Text Translation\n* This endpoint translates one or more input sentences into the specified target language.\n* Available translation models can be retrieved via the GET models API.\nThe default model is",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "nllb-600M",
+            "nllb-1.3B",
+            "nllb-english-nagamese",
+            "nllb-english-zeme",
+            "nllb-gujrathi-koli_kachchi",
+            "nllb-gujarati-kukna",
+            "nllb-gujarati-kutchi",
+            "nllb-hindi-surjapuri"
+          ]
+        },
+        "source_language": {
+          "type": "STRING"
+        },
+        "target_language": {
+          "type": "STRING"
+        },
+        "sentence_list": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "source_language",
+        "target_language",
+        "sentence_list"
+      ]
+    }
+  },
+  {
+    "name": "translate_text_document_v2_ai_model_text_translate_docum",
+    "description": "Text document translation\n* This endpoint translates a text document into the specified target language.\n* Available translation models can be retrieved via the GET models API.\nThe default model is nl",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "nllb-600M",
+            "nllb-1.3B",
+            "nllb-english-nagamese",
+            "nllb-english-zeme",
+            "nllb-gujrathi-koli_kachchi",
+            "nllb-gujarati-kukna",
+            "nllb-gujarati-kutchi",
+            "nllb-hindi-surjapuri"
+          ]
+        },
+        "source_language": {
+          "type": "STRING"
+        },
+        "target_language": {
+          "type": "STRING"
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "txt",
+            "docx",
+            "html"
+          ],
+          "description": "List of Document output formats supported by the translation inference api"
+        },
+        "file": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "model_name",
+        "source_language",
+        "target_language",
+        "output_format",
+        "file"
+      ]
+    }
+  },
+  {
+    "name": "generate_audio_v2_ai_model_audio_generate_post",
+    "description": "Text To Speech Conversion\n* This endpoint converts one or more text inputs into corresponding speech waveforms.\n* Available TTS models can be retrieved via the GET models API.\nThe default model is mms",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "mms-tts-english",
+            "mms-tts-hindi",
+            "mms-tts-telugu",
+            "mms-tts-marathi",
+            "mms-tts-kannada",
+            "mms-tts-bhadrawahi",
+            "mms-tts-bilaspuri",
+            "mms-tts-kulvi",
+            "chatterbox-multilingual",
+            "chatterbox-tuned-multilingual",
+            "indic-parler-tts"
+          ]
+        },
+        "language": {
+          "type": "STRING"
+        },
+        "description": {
+          "type": "STRING"
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "enhance": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "text": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "output_format",
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "generate_audio_with_reference_v2_ai_model_audio_generate",
+    "description": "Document-Based Text to Speech with Reference Audio\n* This endpoint converts the text content of an uploaded document into speech.\n* The default model is ToucanTTS, which can be changed as needed.\nAvai",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "reference_speaker": {
+          "type": "STRING",
+          "enum": [
+            "speaker_1_hin_female",
+            "speaker_2_hin_female",
+            "speaker_3_tam_male",
+            "speaker_4_tel_male"
+          ]
+        },
+        "ref_transcript": {
+          "type": "STRING"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "mms-tts-english",
+            "mms-tts-hindi",
+            "mms-tts-telugu",
+            "mms-tts-marathi",
+            "mms-tts-kannada",
+            "ToucanTTS",
+            "toucan-tuned-7",
+            "chatterbox-multilingual",
+            "chatterbox-tuned-multilingual"
+          ]
+        },
+        "language": {
+          "type": "STRING"
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "enhance": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "merge_audios": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "text_file": {
+          "type": "STRING"
+        },
+        "reference_audio": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "model_name",
+        "language",
+        "output_format",
+        "text_file"
+      ]
+    }
+  },
+  {
+    "name": "translate_audio_v2_ai_model_audio_translate_post",
+    "description": "Audio Translation\n* Translates one or more audios to audios in the specified target language.\n* The default model is seamless-m4t-large. Available models can be retrieved\nvia the GET models API.\n* If ",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "seamless-m4t-large",
+            "cascaded-pipeline"
+          ]
+        },
+        "source_language": {
+          "type": "STRING"
+        },
+        "target_language": {
+          "type": "STRING"
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "enhance": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "files": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "target_language",
+        "output_format",
+        "files"
+      ]
+    }
+  },
+  {
+    "name": "convert_audio_tone_color_v2_ai_model_audio_voice_clone_p",
+    "description": "Audio tone color conversion\n   * Clones the reference tone color of reference audio.\n   * You can optionally upload a reference audio file.\n   * Converts the tone color of input audio to match that of",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "chatterbox"
+          ]
+        },
+        "reference_speaker": {
+          "type": "STRING",
+          "enum": [
+            "speaker_1_hin_female",
+            "speaker_2_hin_female",
+            "speaker_3_tam_male",
+            "speaker_4_tel_male"
+          ]
+        },
+        "input_language": {
+          "type": "STRING"
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "enhance": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "input_audios": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        },
+        "reference_audio": {
+          "type": "STRING"
+        },
+        "input_transcripts": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "model_name",
+        "output_format",
+        "input_audios"
+      ]
+    }
+  },
+  {
+    "name": "background_noise_removal_v2_ai_model_audio_noise_removal",
+    "description": "Background Noise Removal\n* This endpoint removes background noise from input\naudio files and generates enhanced audio outputs.\n* The API uses the DeepFilterNet3 model for denoising.\n* Filtered audios ",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "DeepFilterNet3"
+          ]
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "enhance": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Common boolean enum class"
+        },
+        "files": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "output_format",
+        "files"
+      ]
+    }
+  },
+  {
+    "name": "speech_segmentation_v2_ai_model_audio_audio_segmentation",
+    "description": "Segmentation of Audio\n* This endpoint segments one or more input audio files (e.g., wav, mp3, ogg)\ninto time-stamped regions of speech, music, noise, and silence.\n* The segmentation results are provid",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "InaSpeechSegmenter"
+          ]
+        },
+        "files": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "files"
+      ]
+    }
+  },
+  {
+    "name": "get_forced_alignment_v2_ai_model_audio_forced_alignment_",
+    "description": "Forced Alignment API Endpoint\n* This endpoint performs forced alignment of an audio file with\nits corresponding transcript using the specified model.\n* The alignment process synchronizes the audio and",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "MMS-FA"
+          ]
+        },
+        "lang": {
+          "type": "STRING"
+        },
+        "audio_file": {
+          "type": "STRING"
+        },
+        "text_file": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "model_name",
+        "audio_file",
+        "text_file"
+      ]
+    }
+  },
+  {
+    "name": "audio_enhancement_v2_ai_model_audio_enhance_post",
+    "description": "Audio enhancement using resemble enhance\n* This endpoint improves the overall quality of speech by performing\ndenoising and enhancement on audio input.\n* Denoising involves separating speech from back",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "device": {
+          "type": "STRING",
+          "enum": [
+            "auto",
+            "cpu",
+            "gpu"
+          ],
+          "description": "Sets the device for performing inference"
+        },
+        "model_name": {
+          "type": "STRING",
+          "enum": [
+            "resemble-enhance"
+          ]
+        },
+        "output_format": {
+          "type": "STRING",
+          "enum": [
+            "wav",
+            "mp3",
+            "ogg"
+          ],
+          "description": "List of Audio outputs formats supported by the inference apis"
+        },
+        "denoise": {
+          "type": "STRING",
+          "enum": [
+            "True",
+            "False"
+          ],
+          "description": "Sets denoise option"
+        },
+        "audio_file": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "model_name",
+        "output_format",
+        "audio_file"
+      ]
+    }
+  },
+  {
+    "name": "list_llm_tasks_v2_ai_model_llm_tasks_get",
+    "description": "List available LLM tasks and their input specifications.\n\nThis endpoint serves as a discovery interface for all LLM tasks supported\nby the system and intended to be executed via the LLM Task Runner en",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "llm_task_runner_v2_ai_model_llm_tasks_post",
+    "description": "Generic LLM Task Runner (Async)\n\nThis endpoint is a generic execution interface for LLM-powered tasks.\nIt accepts task definitions dynamically and executes them as background jobs.\n\nTask definition an",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "task_request": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "task_request"
+      ]
+    }
+  },
+  {
+    "name": "get_job_status_v2_ai_model_job_get",
+    "description": "Get status of a job\n* This endpoint retrieves the current status of a submitted job using its job_id.\n* Possible status values include: 'CREATED', 'STARTED', 'IN_PROGRESS', 'FINISHED', and 'ERROR'.\n* ",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "job_id": {
+          "type": "INTEGER"
+        }
+      },
+      "required": [
+        "job_id"
+      ]
+    }
+  },
+  {
+    "name": "get_user_job_history_v2_ai_model_job_history_get",
+    "description": "Get all job history of a particular user\n* Retrieve job history for a specific user.\n* The userID will be obtained from the login credentials and used to retrieve job history.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "cancel_jobs_api_v2_ai_model_job_cancel_post",
+    "description": "Cancel one or more Redis/RQ jobs by their job_ids (ints and/or 'a-b' ranges).",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "job_ids": {
+          "items": {
+            "type": "INTEGER"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "job_ids"
+      ]
+    }
+  },
+  {
+    "name": "get_model_v2_ai_model_get",
+    "description": "Get model details from model registry.\n* This endpoint retrieves models stored in the central model registry.\n* Models can be filtered using search_word, model_name, and metadata.\n\nParameters:\n* metad",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "metadata": {
+          "type": "STRING"
+        },
+        "search_word": {
+          "type": "STRING"
+        },
+        "model_name": {
+          "type": "STRING"
+        },
+        "skip": {
+          "type": "INTEGER"
+        },
+        "limit": {
+          "type": "INTEGER"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "update_model_v2_ai_model_put",
+    "description": "Update details of a model\n* This endpoint updates the metadata and attributes of an \nalready registered model in the database.\n* It can be used to change the stage, update its description etc\n* You ca",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "stage": {
+          "type": "STRING",
+          "enum": [
+            "Staging",
+            "Archived",
+            "Production",
+            "None"
+          ],
+          "description": "Values of an Mlflow model's stage"
+        },
+        "model_name": {
+          "type": "STRING"
+        },
+        "model_version": {
+          "type": "STRING"
+        },
+        "model_type": {
+          "type": "STRING",
+          "enum": [
+            "STT-MMS",
+            "STT-MMS-finetuned",
+            "STT-XLSR",
+            "TTS-MMS",
+            "TTS-MMS-finetuned",
+            "TTS-ORPHEOUS",
+            "TTS-Toucan",
+            "MT-NLLB",
+            "MT-NLLB-finetuned",
+            "Multi-modal-seamless",
+            "Voice-clone-openvoice",
+            "Noise-removal-deepfilternet",
+            "Audio-segmentation-inaspeechsegmenter",
+            "Forced-Alignment-Wav2Vec2",
+            "LLM",
+            "Resemble-enhance",
+            "VC-chatterbox",
+            "TTS-Indic-Parler",
+            "TTS-chatterbox-finetuned",
+            "Gemma-finetuned",
+            "STT-Omnilingual",
+            "Noise-removal-sam-audio",
+            "TTS-chatterbox",
+            "Model-template"
+          ],
+          "description": "Values of an ML model's Type"
+        },
+        "description": {
+          "type": "STRING"
+        },
+        "tags": {
+          "type": "OBJECT"
+        },
+        "tasks": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        },
+        "meta_data": {
+          "type": "OBJECT"
+        },
+        "language_name": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "stage",
+        "model_name",
+        "model_version",
+        "model_type"
+      ]
+    }
+  },
+  {
+    "name": "add_models_v2_ai_model_post",
+    "description": "Add model into model registry.\n* This endpoint add and register a new model, either a pre-trained or \nfine-tuned model, into the central model registry.\n* Models can be loaded from S3 buckets, local d",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "stage": {
+          "type": "STRING",
+          "enum": [
+            "Staging",
+            "Archived",
+            "Production",
+            "None"
+          ],
+          "description": "Values of an Mlflow model's stage"
+        },
+        "model_type": {
+          "type": "STRING",
+          "enum": [
+            "STT-MMS",
+            "STT-MMS-finetuned",
+            "STT-XLSR",
+            "TTS-MMS",
+            "TTS-MMS-finetuned",
+            "TTS-ORPHEOUS",
+            "TTS-Toucan",
+            "MT-NLLB",
+            "MT-NLLB-finetuned",
+            "Multi-modal-seamless",
+            "Voice-clone-openvoice",
+            "Noise-removal-deepfilternet",
+            "Audio-segmentation-inaspeechsegmenter",
+            "Forced-Alignment-Wav2Vec2",
+            "LLM",
+            "Resemble-enhance",
+            "VC-chatterbox",
+            "TTS-Indic-Parler",
+            "TTS-chatterbox-finetuned",
+            "Gemma-finetuned",
+            "STT-Omnilingual",
+            "Noise-removal-sam-audio",
+            "TTS-chatterbox",
+            "Model-template"
+          ],
+          "description": "Values of an ML model's Type"
+        },
+        "experiment_name": {
+          "type": "STRING"
+        },
+        "registered_model_name": {
+          "type": "STRING"
+        },
+        "model_uri": {
+          "type": "STRING"
+        },
+        "description": {
+          "type": "STRING"
+        },
+        "actual_model_category": {
+          "type": "STRING"
+        },
+        "tags": {
+          "type": "OBJECT"
+        },
+        "tasks": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        },
+        "meta_data": {
+          "type": "OBJECT"
+        },
+        "language_name": {
+          "items": {
+            "type": "STRING"
+          },
+          "type": "ARRAY"
+        }
+      },
+      "required": [
+        "stage",
+        "model_type",
+        "registered_model_name"
+      ]
+    }
+  },
+  {
+    "name": "delete_model_v2_ai_model_delete",
+    "description": "Delete a Registered Model\n* This endpoint deletes a model.\n* It removes the specified version of the registered model \nand its associated metadata from the database.\n\nParameters:\n* registered_model_na",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "registered_model_name": {
+          "type": "STRING"
+        },
+        "version": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "registered_model_name",
+        "version"
+      ]
+    }
+  },
+  {
+    "name": "get_served_models_v2_ai_model_served_models_get",
+    "description": "Returns a list of served models.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "get_languages_v2_ai_languages_get",
+    "description": "Get language details from DB\n* This endpoint retrieves language information from the database.\n* Languages can be filtered based on name, ID, code, or a general search keyword.\n\nParameters:\n* language",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "language_id": {
+          "type": "INTEGER"
+        },
+        "language_name": {
+          "type": "STRING"
+        },
+        "language_code": {
+          "type": "STRING"
+        },
+        "search_word": {
+          "type": "STRING"
+        },
+        "skip": {
+          "type": "INTEGER"
+        },
+        "limit": {
+          "type": "INTEGER"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "edit_languages_v2_ai_languages_put",
+    "description": "Update language information in the DB\n* This endpoint updates one or more fields of a language entry in the database.\n* The language_id is mandatory to identify which record to update.\n* You can modif",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "language_id": {
+          "type": "INTEGER"
+        },
+        "language_name": {
+          "type": "STRING"
+        },
+        "BCP_47_code": {
+          "type": "STRING"
+        },
+        "ISO_639_3_code": {
+          "type": "STRING"
+        },
+        "ISO_639_1_code": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "language_id"
+      ]
+    }
+  },
+  {
+    "name": "create_language_v2_ai_languages_post",
+    "description": "Create a new language in the DB.\n\n* Requires language_name; ISO_639_1_code, ISO_639_3_code and BCP_47_code are optional.\n* Prevents duplicates by language_name or by the exact combination of codes.",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "language_name": {
+          "type": "STRING"
+        },
+        "BCP_47_code": {
+          "type": "STRING"
+        },
+        "ISO_639_3_code": {
+          "type": "STRING"
+        },
+        "ISO_639_1_code": {
+          "type": "STRING"
+        }
+      },
+      "required": [
+        "language_name"
+      ]
+    }
+  },
+  {
+    "name": "delete_language_v2_ai_languages_delete",
+    "description": "Delete Language from DB\n* This endpoint deletes a language entry from the database.\n* The language to be deleted must be specified using its unique language_id.\n\nParameters:\n* language_id: The unique ",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "language_id": {
+          "type": "INTEGER"
+        }
+      },
+      "required": [
+        "language_id"
+      ]
+    }
+  },
+  {
+    "name": "get_assets_v2_ai_assets_get",
+    "description": "Get assets\n* This endpoint allows downloading assets generated by a completed job.\n* Supported downloadable assets include audio output files, JSON files, and CSV files.\n* The assets are packaged and ",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "job_id": {
+          "type": "INTEGER"
+        }
+      },
+      "required": [
+        "job_id"
+      ]
+    }
+  },
+  {
+    "name": "sse_events_v2_ai_model_events_get",
+    "description": "* Open a Server-Sent Events (SSE) stream for real-time job status updates.\n* This endpoint maintains a persistent HTTP connection and streams\njob-related events (e.g., started, in-progress, completed)",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {},
+      "required": []
+    }
+  }
+]
