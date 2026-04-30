@@ -1,6 +1,5 @@
 import os
 import re
-import uuid
 import logging
 import httpx
 import ast
@@ -19,8 +18,21 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(script_dir, ".env"), override=True)
 
 MCP_URL     = os.getenv("MCP_URL", "http://192.168.6.2:7000/v2/ai/mcp/").rstrip("/")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL")
-TTS_MODEL    = "gemini-2.5-flash-preview-tts"
+# Support both GEMINI_URL and GEMINI_MODEL as env var names
+GEMINI_MODEL = os.getenv("GEMINI_URL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+# Ordered fallback list — tried in sequence if primary model returns 503
+GEMINI_FALLBACK_MODELS = [
+    GEMINI_MODEL,
+    "gemini-flash-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+]
+# Deduplicate while preserving order
+_seen = set()
+GEMINI_FALLBACK_MODELS = [
+    m for m in GEMINI_FALLBACK_MODELS
+    if not (m in _seen or _seen.add(m))
+]
 
 # Folder to store locally generated audio files (served by main.py)
 ASSETS_DIR = os.path.join(script_dir, "assets")
@@ -212,6 +224,27 @@ def _extract_final_result(final_output: dict) -> dict:
     return {"type": "text", "content": str(final_output)}
 
 
+# ── Model-level retry (503 overloaded) ────────────────────────────────────────
+async def _generate_with_fallback(llm_client, models: list[str], **kwargs) -> object:
+    """
+    Try each model in order. Skip to next on 503 UNAVAILABLE.
+    Raises the last exception if all models fail.
+    """
+    last_exc = None
+    for model in models:
+        try:
+            logger.info(f"LLM: Trying model={model}")
+            return await llm_client.aio.models.generate_content(model=model, **kwargs)
+        except Exception as e:
+            if "503" in str(e) or "UNAVAILABLE" in str(e):
+                logger.warning(f"LLM: {model} is overloaded (503), trying next fallback...")
+                last_exc = e
+                continue
+            raise  # any other error (401, 429, etc.) — don't swallow
+    logger.error("LLM: All fallback models exhausted.")
+    raise last_exc
+
+
 # ── Fallback: TTS via Gemini ───────────────────────────────────────────────────
 async def _fallback_tts(text: str, api_key: str) -> dict:
     """
@@ -224,28 +257,90 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
         llm_client = genai.Client(api_key=api_key)
         response   = await llm_client.aio.models.generate_content(
             model=TTS_MODEL,
-            contents=text,
+            contents=[
+                genai_types.Content(
+                    role="user",
+                    parts=[genai_types.Part(text=text)],
+                )
+            ],
             config=genai_types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
                 speech_config=genai_types.SpeechConfig(
                     voice_config=genai_types.VoiceConfig(
                         prebuilt_voice_config=genai_types.PrebuiltVoiceConfig(
-                            voice_name="Aoede"   # clear, neutral English/multilingual voice
+                            voice_name="Aoede"
                         )
                     )
                 ),
             ),
         )
+        logger.info(f"FALLBACK TTS: finish_reason={response.candidates[0].finish_reason if response.candidates else 'no candidates'}")
 
-        # Extract raw audio bytes from response
+        # TTS responses can nest audio in several ways depending on SDK version —
+        # walk the entire candidate/parts tree defensively
         audio_data = None
-        for part in response.candidates[0].content.parts:
-            if part.inline_data and part.inline_data.data:
-                audio_data = part.inline_data.data
+        for candidate in (response.candidates or []):
+            parts_list = []
+            if candidate.content and candidate.content.parts:
+                parts_list = candidate.content.parts
+            elif hasattr(candidate, "parts"):
+                parts_list = candidate.parts or []
+            for part in parts_list:
+                inline = getattr(part, "inline_data", None)
+                if inline:
+                    data = getattr(inline, "data", None)
+                    if data:
+                        audio_data = data
+                        logger.info(f"FALLBACK TTS: Audio found — {len(data)} bytes, mime={getattr(inline, 'mime_type', 'unknown')}")
+                        break
+            if audio_data:
                 break
 
+        # Also check response-level audio (some SDK versions put it here)
+        if not audio_data and hasattr(response, "audio") and response.audio:
+            audio_data = response.audio
+
         if not audio_data:
-            raise ValueError("No audio data in TTS response")
+            logger.error(f"FALLBACK TTS: Response structure — candidates={len(response.candidates or [])}")
+            for i, c in enumerate(response.candidates or []):
+                logger.error(f"  candidate[{i}]: content={c.content}, finish_reason={getattr(c, 'finish_reason', '?')}")
+                if c.content and c.content.parts:
+                    for j, p in enumerate(c.content.parts):
+                        logger.error(f"    part[{j}]: text={bool(p.text)}, inline_data={bool(getattr(p, 'inline_data', None))}")
+
+            # Try regular flash model with audio modality as last resort
+            logger.warning("FALLBACK TTS: Retrying with standard model + AUDIO modality...")
+            response2 = await llm_client.aio.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=[genai_types.Content(
+                    role="user",
+                    parts=[genai_types.Part(text=f"Say this aloud: {text}")],
+                )],
+                config=genai_types.GenerateContentConfig(
+                    response_modalities=["AUDIO"],
+                    speech_config=genai_types.SpeechConfig(
+                        voice_config=genai_types.VoiceConfig(
+                            prebuilt_voice_config=genai_types.PrebuiltVoiceConfig(
+                                voice_name="Aoede"
+                            )
+                        )
+                    ),
+                ),
+            )
+            for candidate in (response2.candidates or []):
+                parts_list = (candidate.content.parts if candidate.content and candidate.content.parts
+                              else getattr(candidate, "parts", []) or [])
+                for part in parts_list:
+                    inline = getattr(part, "inline_data", None)
+                    if inline and getattr(inline, "data", None):
+                        audio_data = inline.data
+                        logger.info(f"FALLBACK TTS: Audio from standard model — {len(audio_data)} bytes")
+                        break
+                if audio_data:
+                    break
+
+        if not audio_data:
+            raise ValueError("No audio data in TTS response from any model")
 
         # Save to assets folder with a unique filename
         filename = f"tts_{uuid.uuid4().hex[:12]}.wav"
@@ -294,8 +389,9 @@ async def _fallback_llm(user_message: str, api_key: str) -> dict:
 
     # Otherwise return a text answer
     llm_client = genai.Client(api_key=api_key)
-    response   = await llm_client.aio.models.generate_content(
-        model=GEMINI_MODEL,
+    response   = await _generate_with_fallback(
+        llm_client,
+        GEMINI_FALLBACK_MODELS,
         contents=[genai_types.Content(
             role="user",
             parts=[genai_types.Part(text=user_message)],
@@ -340,11 +436,12 @@ async def run_agent(user_message: str) -> dict:
                 function_declarations = build_function_declarations(mcp_tools)
                 gemini_tools = [genai_types.Tool(function_declarations=function_declarations)]
 
-                # 3. Invoke LLM
+                # 3. Invoke LLM (with 503 fallback across models)
                 llm_client = genai.Client(api_key=api_key)
-                logger.info(f"LLM: Invoking {GEMINI_MODEL}...")
-                response = await llm_client.aio.models.generate_content(
-                    model=GEMINI_MODEL,
+                logger.info(f"LLM: Invoking with fallback chain: {GEMINI_FALLBACK_MODELS}")
+                response = await _generate_with_fallback(
+                    llm_client,
+                    GEMINI_FALLBACK_MODELS,
                     contents=[genai_types.Content(
                         role="user",
                         parts=[genai_types.Part(text=user_message)],
@@ -401,19 +498,22 @@ async def run_agent(user_message: str) -> dict:
     except Exception as e:
         import traceback
         inner   = e.exceptions[0] if isinstance(e, ExceptionGroup) else e
-        err_str = str(inner)
-        logger.error(f"Agent error: {type(inner).__name__}: {err_str[:300]}")
+        err_str      = str(inner)
+        err_type     = type(inner).__name__
+        err_combined = f"{err_type} {err_str}"   # e.g. "ConnectTimeout " or "HTTPStatusError 400 ..."
+        logger.error(f"Agent error: {err_type}: {err_str[:300]}")
 
         # 429 quota exhausted
-        if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-            delay = re.search(r"retryDelay.*?(\d+)s", err_str)
+        if "429" in err_combined or "RESOURCE_EXHAUSTED" in err_combined:
+            delay = re.search(r"retryDelay.*?(\d+)s", err_combined)
             secs  = delay.group(1) if delay else "60"
             logger.warning(f"Quota exhausted. Retry in {secs}s.")
             return {"type": "text", "content": f"⚠️ AI quota exhausted. Please retry in {secs} seconds."}
 
         # MCP connectivity / server error → fallback
-        if any(x in err_str for x in ("400", "401", "403", "503", "ConnectTimeout", "ConnectError")):
-            logger.warning("MCP error — triggering Gemini fallback.")
+        mcp_errors = ("ConnectTimeout", "ConnectError", "400", "401", "403", "503", "TimeoutException")
+        if any(x in err_combined for x in mcp_errors):
+            logger.warning(f"MCP error ({err_type}) — triggering Gemini fallback.")
             return await _fallback_llm(user_message, api_key)
 
         logger.error(traceback.format_exc())
