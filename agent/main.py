@@ -28,11 +28,13 @@ async def chat(request: Request) -> JSONResponse:
         return JSONResponse({"detail": "Invalid JSON body"}, status_code=400)
 
     message = body.get("message", "").strip()
+    session_id = body.get("session_id", "default_session").strip()
+
     if not message:
         return JSONResponse({"detail": "Message cannot be empty"}, status_code=400)
 
     try:
-        result = await run_agent(message)
+        result = await run_agent(message, session_id)
 
         # If it's a local audio file, build the full URL so the client
         # can fetch it directly (e.g. /assets/tts_abc123.wav)

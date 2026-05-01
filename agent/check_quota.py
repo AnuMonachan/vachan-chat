@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-Check Gemini API quota across ALL available models for your API key.
-Auto-discovers models using the Gemini API, then sends a tiny test
-request to each one to see which have remaining quota.
+Gemini API Quota & Limit Checker
+Auto-discovers models, checks their status, and attempts to read rate limit headers.
 
 Usage:
     python check_quota.py                  # uses GOOGLE_API_KEY from .env
@@ -13,13 +12,23 @@ import os
 import httpx
 from dotenv import load_dotenv
 
+# Load environment variables from a .env file if present
 load_dotenv()
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
+# Mapping to help identify what each model is primarily used for
+MODEL_PURPOSES = {
+    "gemini-1.5-flash": "High speed, cost-efficient, great for automation & simple tasks.",
+    "gemini-1.5-pro": "Complex reasoning, large context (1M+ tokens), high intelligence.",
+    "gemini-2.0-flash": "Next-gen speed & vision capabilities; balanced for most uses.",
+    "gemini-pro-vision": "Legacy multimodal model (deprecated in favor of 1.5/2.0).",
+    "text-embedding": "Converts text to vectors for search/databases (RAG).",
+    "aqa": "Attributed Question Answering (source-grounded answers)."
+}
 
 def discover_models(api_key: str) -> list[dict]:
-    """Fetch all models that support generateContent."""
+    """Fetch all models that support content generation."""
     url = f"{BASE_URL}/models?key={api_key}"
     try:
         resp = httpx.get(url, timeout=15)
@@ -29,7 +38,7 @@ def discover_models(api_key: str) -> list[dict]:
             return []
         
         models = resp.json().get("models", [])
-        # Only keep models that support content generation
+        # Only keep models that support text/content generation
         gen_models = [
             m for m in models
             if "generateContent" in m.get("supportedGenerationMethods", [])
@@ -39,15 +48,14 @@ def discover_models(api_key: str) -> list[dict]:
         print(f"  💥 Error discovering models: {e}")
         return []
 
-
 def check_model_quota(api_key: str, model_name: str) -> dict:
     """
-    Send a minimal request to a model and return its quota status.
-    Returns: {"status": "ok"|"exhausted"|"error", "detail": str}
+    Send a minimal request to a model and return its quota status and headers.
+    Returns: {"status": "ok"|"exhausted"|"error", "detail": str, "headers": dict}
     """
-    # model_name comes as "models/gemini-2.0-flash" — use as-is
     url = f"{BASE_URL}/{model_name}:generateContent?key={api_key}"
     
+    # A tiny payload to minimize token usage
     payload = {
         "contents": [{"parts": [{"text": "Hi"}]}],
         "generationConfig": {"maxOutputTokens": 1}
@@ -55,16 +63,23 @@ def check_model_quota(api_key: str, model_name: str) -> dict:
 
     try:
         resp = httpx.post(url, json=payload, timeout=15)
+        
+        # Extract rate limit headers if Google provides them
+        ratelimit_info = {k: v for k, v in resp.headers.items() if "ratelimit" in k.lower()}
 
         if resp.status_code == 200:
-            return {"status": "ok", "detail": "✅ Working"}
+            return {
+                "status": "ok", 
+                "detail": "✅ Working", 
+                "headers": ratelimit_info
+            }
 
         elif resp.status_code == 429:
             error = resp.json().get("error", {})
-            # Figure out if it's per-minute or per-day exhaustion
             details = error.get("details", [])
             violations = []
             retry_delay = ""
+            
             for d in details:
                 if d.get("@type", "").endswith("QuotaFailure"):
                     for v in d.get("violations", []):
@@ -76,21 +91,26 @@ def check_model_quota(api_key: str, model_name: str) -> dict:
                 elif d.get("@type", "").endswith("RetryInfo"):
                     retry_delay = d.get("retryDelay", "")
 
-            exhaustion = ", ".join(sorted(set(violations))) if violations else "unknown"
+            exhaustion = ", ".join(sorted(set(violations))) if violations else "unknown limit"
             detail = f"❌ Exhausted ({exhaustion})"
             if retry_delay:
                 detail += f" retry~{retry_delay}"
-            return {"status": "exhausted", "detail": detail}
+                
+            return {
+                "status": "exhausted", 
+                "detail": detail, 
+                "headers": ratelimit_info
+            }
 
         elif resp.status_code == 400:
             msg = resp.json().get("error", {}).get("message", "")[:100]
             return {"status": "error", "detail": f"⚠️  400: {msg}"}
 
         elif resp.status_code == 403:
-            return {"status": "error", "detail": "🔒 Forbidden"}
+            return {"status": "error", "detail": "🔒 Forbidden (Check API key permissions)"}
 
         elif resp.status_code == 404:
-            return {"status": "error", "detail": "🚫 Not found"}
+            return {"status": "error", "detail": "🚫 Model Not found"}
 
         else:
             return {"status": "error", "detail": f"⚠️  HTTP {resp.status_code}"}
@@ -100,74 +120,63 @@ def check_model_quota(api_key: str, model_name: str) -> dict:
     except Exception as e:
         return {"status": "error", "detail": f"💥 {e}"}
 
-
 def main():
-    # Resolve API key
+    # Resolve API key from arguments or environment variable
     api_key = sys.argv[1] if len(sys.argv) > 1 else os.getenv("GOOGLE_API_KEY")
     if not api_key:
         print("❌ No API key found!")
         print("Usage: python check_quota.py <API_KEY>")
-        print("   or: set GOOGLE_API_KEY in .env")
+        print("   or: export GOOGLE_API_KEY='your_key' before running.")
         sys.exit(1)
 
-    print(f"\n🔍 Gemini API Quota Checker")
-    print(f"   Key: ...{api_key[-8:]}")
-    print(f"\n📋 Discovering available models...")
+    print(f"\n🔍 Gemini API Diagnostic & Quota Tool")
+    print(f"   Key ending in: ...{api_key[-8:]}")
+    print(f"\n📋 Discovering available models...\n")
 
     models = discover_models(api_key)
     if not models:
-        print("   No models found. The key may be invalid.\n")
+        print("   No models found. The API key might be invalid or lacking permissions.\n")
         sys.exit(1)
 
-    print(f"   Found {len(models)} models that support generateContent\n")
+    print(f"   Found {len(models)} models that support text/content generation.\n")
+    print("=" * 80)
+
+    working_count = 0
+    exhausted_count = 0
 
     # Check each model
-    results = []
     for m in models:
-        name = m["name"]                          # e.g. "models/gemini-2.0-flash"
-        short = name.replace("models/", "")       # e.g. "gemini-2.0-flash"
-        display = m.get("displayName", short)
+        name = m["name"]
+        short_name = name.replace("models/", "")
+        
+        # Determine the purpose based on the mapping
+        purpose = "General Purpose / Experimental"
+        for key, desc in MODEL_PURPOSES.items():
+            if key in short_name:
+                purpose = desc
+                break
 
-        sys.stdout.write(f"   Checking {short:<45} ")
-        sys.stdout.flush()
-
+        print(f"Testing Model: {short_name}")
+        
         result = check_model_quota(api_key, name)
-        print(result["detail"])
+        
+        print(f"  Status:  {result['detail']}")
+        print(f"  Purpose: {purpose}")
+        
+        if result.get("headers"):
+            print(f"  Limits:  {result['headers']}")
+            
+        print("-" * 80)
+        
+        if result["status"] == "ok":
+            working_count += 1
+        elif result["status"] == "exhausted":
+            exhausted_count += 1
 
-        results.append({
-            "model": short,
-            "display": display,
-            "status": result["status"],
-            "detail": result["detail"],
-        })
-
-    # Summary table
-    working = [r for r in results if r["status"] == "ok"]
-    exhausted = [r for r in results if r["status"] == "exhausted"]
-    errors = [r for r in results if r["status"] == "error"]
-
-    print(f"\n{'='*70}")
-    print(f"  SUMMARY")
-    print(f"{'='*70}")
-    print(f"  ✅ Working:    {len(working)}")
-    print(f"  ❌ Exhausted:  {len(exhausted)}")
-    print(f"  ⚠️  Error/N/A:  {len(errors)}")
-    print(f"{'='*70}")
-
-    if working:
-        print(f"\n  🎯 Models you can use RIGHT NOW:")
-        for r in working:
-            print(f"     • {r['model']}")
-        print(f"\n  💡 Update agent_runner.py to use one of these models.")
-    else:
-        print(f"\n  ❌ No models have remaining quota!")
-        print(f"\n  Options:")
-        print(f"    1. Wait for daily reset (midnight Pacific Time)")
-        print(f"    2. New key from new project: https://aistudio.google.com/apikey")
-        print(f"    3. Enable billing: https://console.cloud.google.com/billing")
-
-    print()
-
+    print(f"\n🎯 SUMMARY")
+    print(f"✅ Ready to use: {working_count}")
+    print(f"❌ Rate limited: {exhausted_count}")
+    print("\nNote: If 'Limits' doesn't show exact numbers, you must check the Google Cloud Console Quotas page for exact API usage statistics.\n")
 
 if __name__ == "__main__":
     main()

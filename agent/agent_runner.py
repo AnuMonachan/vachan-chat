@@ -5,6 +5,7 @@ import httpx
 import ast
 import json
 import asyncio
+import uuid
 from urllib.parse import urlparse
 from google import genai
 from google.genai import types as genai_types
@@ -13,11 +14,16 @@ from mcp.client.sse import sse_client
 from schema_fixer import build_function_declarations
 from dotenv import load_dotenv
 
+class JobFailedError(Exception):
+    pass
+
 # ── Load environment ───────────────────────────────────────────────────────────
 script_dir = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(script_dir, ".env"), override=True)
 
 MCP_URL     = os.getenv("MCP_URL", "http://192.168.6.2:7000/v2/ai/mcp/").rstrip("/")
+API_BASE_URL = MCP_URL.replace("/mcp", "")
+
 # Support both GEMINI_URL and GEMINI_MODEL as env var names
 GEMINI_MODEL = os.getenv("GEMINI_URL") or os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
 # Ordered fallback list — tried in sequence if primary model returns 503
@@ -38,7 +44,39 @@ GEMINI_FALLBACK_MODELS = [
 ASSETS_DIR = os.path.join(script_dir, "assets")
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
+# ── Logging ────────────────────────────────────────────────────────────────────
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+logger = logging.getLogger(__name__)
+
+# ── State Management ───────────────────────────────────────────────────────────
+SESSIONS = {}
+
 # ── Prompts ────────────────────────────────────────────────────────────────────
+INTENT_PROMPT = """
+You are an intent classifier for Vachan AI Chatbot. Analyze the user's message and determine their intent.
+
+Possible Intents:
+- GREETING: User says Hi, Hello, or asks for a menu/help.
+- TRANSLATE_TEXT: User wants to translate text.
+- TTS: User wants text read aloud or converted to speech.
+- GENERAL: User asks a general question, wants a chat, or needs an explanation.
+- UNKNOWN: Unclear intent or cannot map to the above.
+
+If intent is TRANSLATE_TEXT, extract the text and languages.
+Available language codes for translation:
+- English: eng_Latn  | Hindi: hin_Deva  | Malayalam: mal_Mlym
+- Tamil:   tam_Taml  | Telugu: tel_Telu  | Kannada:   kan_Knda
+- Bengali: ben_Beng
+
+Return a JSON with this exact structure:
+{
+  "intent": "THE_INTENT",
+  "text_content": "Any text provided (optional)",
+  "target_language": "Language code (optional)",
+  "source_language": "Language code (optional)"
+}
+"""
+
 SYSTEM_PROMPT = """
 You are the Vachan AI Assistant. You specialize in Indian language services.
 
@@ -46,12 +84,6 @@ Rules:
 1. You MUST use the provided tools for all translation, audio generation (TTS), and transcription (STT) requests.
 2. For all other questions, explanations, or general chat, you MUST use the `llm_task_runner_v2_ai_model_llm_tasks_post` tool.
 3. NEVER answer a question using your own internal knowledge. Always route to the backend tools.
-4. If a user asks to "Translate to [Language]", use the `translate_text_v2_ai_model_text_translate_post` tool with the correct language codes.
-
-Available language codes:
-- English: eng_Latn  | Hindi: hin_Deva  | Malayalam: mal_Mlym
-- Tamil:   tam_Taml  | Telugu: tel_Telu  | Kannada:   kan_Knda
-- Bengali: ben_Beng
 """
 
 FALLBACK_SYSTEM_PROMPT = """
@@ -62,16 +94,10 @@ Always end your response with this line on its own:
 _(Answered directly by Gemini — backend tools unavailable)_
 """
 
-# Keywords that indicate the user wants audio/TTS output
 _TTS_KEYWORDS = re.compile(
     r"\b(speak|say|audio|voice|tts|speech|read.?out|pronounce|listen|sound|play)\b",
     re.IGNORECASE,
 )
-
-# ── Logging ────────────────────────────────────────────────────────────────────
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
-logger = logging.getLogger(__name__)
-
 
 # ── Env diagnostics ────────────────────────────────────────────────────────────
 def check_env() -> None:
@@ -186,12 +212,12 @@ async def _poll_job(job_id: str, headers: dict) -> dict | None:
     logger.info(f"ASYNC JOB: {job_id} → {job_url}")
 
     async with httpx.AsyncClient() as client:
-        for i in range(30):
-            await asyncio.sleep(2)
+        for i in range(3):
+            await asyncio.sleep(1)
             try:
                 res    = await client.get(job_url, headers=headers)
                 status = res.json().get("data", {}).get("status", "") if res.status_code == 200 else ""
-                logger.info(f"Poll [{i+1}/30]: {status}")
+                logger.info(f"Poll [{i+1}/10]: {status}")
                 if status == "job finished":
                     return res.json().get("data", {}).get("output", {})
                 if status in ("job failed", "job error"):
@@ -252,11 +278,11 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
     Saves the audio as a .wav file in ASSETS_DIR and returns a local URL.
     Falls back to a text message if TTS generation fails.
     """
-    logger.info(f"FALLBACK TTS: Generating audio via {TTS_MODEL}...")
+    logger.info(f"FALLBACK TTS: Generating audio...")
     try:
         llm_client = genai.Client(api_key=api_key)
         response   = await llm_client.aio.models.generate_content(
-            model=TTS_MODEL,
+            model="gemini-2.5-flash",
             contents=[
                 genai_types.Content(
                     role="user",
@@ -276,8 +302,6 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
         )
         logger.info(f"FALLBACK TTS: finish_reason={response.candidates[0].finish_reason if response.candidates else 'no candidates'}")
 
-        # TTS responses can nest audio in several ways depending on SDK version —
-        # walk the entire candidate/parts tree defensively
         audio_data = None
         for candidate in (response.candidates or []):
             parts_list = []
@@ -296,18 +320,10 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
             if audio_data:
                 break
 
-        # Also check response-level audio (some SDK versions put it here)
         if not audio_data and hasattr(response, "audio") and response.audio:
             audio_data = response.audio
 
         if not audio_data:
-            logger.error(f"FALLBACK TTS: Response structure — candidates={len(response.candidates or [])}")
-            for i, c in enumerate(response.candidates or []):
-                logger.error(f"  candidate[{i}]: content={c.content}, finish_reason={getattr(c, 'finish_reason', '?')}")
-                if c.content and c.content.parts:
-                    for j, p in enumerate(c.content.parts):
-                        logger.error(f"    part[{j}]: text={bool(p.text)}, inline_data={bool(getattr(p, 'inline_data', None))}")
-
             # Try regular flash model with audio modality as last resort
             logger.warning("FALLBACK TTS: Retrying with standard model + AUDIO modality...")
             response2 = await llm_client.aio.models.generate_content(
@@ -342,7 +358,6 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
         if not audio_data:
             raise ValueError("No audio data in TTS response from any model")
 
-        # Save to assets folder with a unique filename
         filename = f"tts_{uuid.uuid4().hex[:12]}.wav"
         filepath = os.path.join(ASSETS_DIR, filename)
         with open(filepath, "wb") as f:
@@ -351,7 +366,7 @@ async def _fallback_tts(text: str, api_key: str) -> dict:
         logger.info(f"FALLBACK TTS: Saved → {filepath}")
         return {
             "type":     "audio",
-            "content":  f"/assets/{filename}",   # served by main.py
+            "content":  f"/assets/{filename}",
             "filename": filename,
         }
 
@@ -375,10 +390,8 @@ async def _fallback_llm(user_message: str, api_key: str) -> dict:
     """
     logger.warning("FALLBACK: MCP unavailable — answering directly via Gemini.")
 
-    # If user is asking for audio/speech output, try TTS
     if _TTS_KEYWORDS.search(user_message):
         logger.info("FALLBACK: TTS keywords detected — attempting Gemini TTS.")
-        # Extract the text to speak (best effort: everything after common TTS phrases)
         speak_text = re.sub(
             r"^.*?(speak|say|read.?out|generate.*?speech|tts for|voice for)\s*",
             "",
@@ -387,7 +400,6 @@ async def _fallback_llm(user_message: str, api_key: str) -> dict:
         ).strip() or user_message
         return await _fallback_tts(speak_text, api_key)
 
-    # Otherwise return a text answer
     llm_client = genai.Client(api_key=api_key)
     response   = await _generate_with_fallback(
         llm_client,
@@ -408,11 +420,87 @@ async def _fallback_llm(user_message: str, api_key: str) -> dict:
         text = "Sorry, I could not generate a response. Please try again later."
     return {"type": "text", "content": text}
 
+# ── Direct API Integration ─────────────────────────────────────────────────────
+async def call_translate_api(text: str, source_lang: str, target_lang: str, headers: dict) -> dict:
+    url = f"{API_BASE_URL}/model/text/translate"
+    params = {
+        "model_name": "nllb-600M",
+        "source_language": source_lang or "eng_Latn",
+        "target_language": target_lang or "hin_Deva"
+    }
+    logger.info(f"Direct API Call: Translating to {params['target_language']}")
+    async with httpx.AsyncClient() as client:
+        res = await client.post(url, headers=headers, params=params, json=[text], timeout=30)
+        res.raise_for_status()
+        data = res.json()
+        job_id = _parse_job_id(json.dumps(data))
+        if job_id:
+            final_output = await _poll_job(job_id, headers)
+            if final_output is None:
+                raise JobFailedError("Job failed")
+            return _extract_final_result(final_output)
+        return {"type": "text", "content": str(data)}
+
+async def call_tts_api(text: str, language: str, headers: dict) -> dict:
+    url = f"{API_BASE_URL}/model/audio/generate"
+    params = {
+        "model_name": "mms-tts-hin",
+        "language": language or "hi"
+    }
+    logger.info(f"Direct API Call: Generating Audio (TTS) in {params['language']}")
+    async with httpx.AsyncClient() as client:
+        res = await client.post(url, headers=headers, params=params, json=[text], timeout=30)
+        res.raise_for_status()
+        data = res.json()
+        job_id = _parse_job_id(json.dumps(data))
+        if job_id:
+            final_output = await _poll_job(job_id, headers)
+            if final_output is None:
+                raise JobFailedError("Job failed")
+            return _extract_final_result(final_output)
+        return {"type": "text", "content": str(data)}
+
+async def call_llm_task_api(text: str, headers: dict) -> dict:
+    url = f"{API_BASE_URL}/model/llm/tasks"
+    payload = {"task": "general_chat", "input": text}
+    logger.info(f"Direct API Call: LLM Task")
+    async with httpx.AsyncClient() as client:
+        res = await client.post(url, headers=headers, json=payload, timeout=30)
+        res.raise_for_status()
+        data = res.json()
+        job_id = _parse_job_id(json.dumps(data))
+        if job_id:
+            final_output = await _poll_job(job_id, headers)
+            if final_output is None:
+                raise JobFailedError("Job failed")
+            return _extract_final_result(final_output)
+        return {"type": "text", "content": str(data)}
+
+# ── Intent Parsing ─────────────────────────────────────────────────────────────
+async def parse_intent(user_message: str, api_key: str) -> dict:
+    try:
+        llm_client = genai.Client(api_key=api_key)
+        response = await _generate_with_fallback(
+            llm_client,
+            GEMINI_FALLBACK_MODELS,
+            contents=[genai_types.Content(role="user", parts=[genai_types.Part(text=user_message)])],
+            config=genai_types.GenerateContentConfig(
+                system_instruction=INTENT_PROMPT,
+                temperature=0,
+                response_mime_type="application/json"
+            )
+        )
+        text = next((p.text for p in response.candidates[0].content.parts if p.text), "{}")
+        return json.loads(text)
+    except Exception as e:
+        logger.error(f"Intent parsing failed: {e}")
+        return {"intent": "UNKNOWN"}
+
 
 # ── Main entry point ───────────────────────────────────────────────────────────
-async def run_agent(user_message: str) -> dict:
+async def run_agent(user_message: str, session_id: str = "default_session") -> dict:
     logger.info("=" * 50)
-    logger.info(f"NEW REQUEST: {user_message}")
+    logger.info(f"NEW REQUEST: {user_message} (Session: {session_id})")
     logger.info("=" * 50)
 
     check_env()
@@ -421,79 +509,133 @@ async def run_agent(user_message: str) -> dict:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     api_key = os.getenv("GOOGLE_API_KEY")
 
-    logger.info(f"MCP: Connecting to {MCP_URL}")
+    if session_id not in SESSIONS:
+        SESSIONS[session_id] = {"state": "IDLE", "feature": None}
+
+    session_state = SESSIONS[session_id]
 
     try:
-        async with sse_client(url=MCP_URL, headers=headers) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
+        # STEP 1: Parse intent using LLM
+        intent_data = await parse_intent(user_message, api_key)
+        intent = intent_data.get("intent", "UNKNOWN")
+        logger.info(f"Parsed Intent: {intent}")
 
-                # 1. Load tools
-                mcp_tools = (await session.list_tools()).tools
-                logger.info(f"MCP: Loaded {len(mcp_tools)} tools.")
+        # If it's a greeting, return the menu
+        if intent == "GREETING" or user_message.lower().strip() in ["hi", "hello", "menu", "help"]:
+            SESSIONS[session_id]["state"] = "AWAITING_FEATURE"
+            menu = (
+                " Welcome to Vachan AI Chatbot. Here are the available features:\n\n"
+                "1. Text Translation\n"
+                "2. Audio Transcription (STT)\n"
+                "3. Text to Speech (TTS)\n"
+                "4. General LLM Chat\n\n"
+                "Please select what you would like to do, or just directly ask me to translate or speak something!"
+            )
+            return {"type": "text", "content": menu}
 
-                # 2. Convert schemas
-                function_declarations = build_function_declarations(mcp_tools)
-                gemini_tools = [genai_types.Tool(function_declarations=function_declarations)]
+        # If we are waiting for a feature selection from the menu
+        if session_state["state"] == "AWAITING_FEATURE":
+            if "1" in user_message or "translation" in user_message.lower():
+                SESSIONS[session_id]["state"] = "AWAITING_INPUT_TRANSLATE"
+                return {"type": "text", "content": "Got it! Please provide the text and the target language for translation."}
+            elif "2" in user_message or "transcription" in user_message.lower():
+                return {"type": "text", "content": "Please upload an audio file to transcribe."}
+            elif "3" in user_message or "speech" in user_message.lower():
+                SESSIONS[session_id]["state"] = "AWAITING_INPUT_TTS"
+                return {"type": "text", "content": "Got it! Please provide the text to convert to speech."}
+            elif "4" in user_message or "general" in user_message.lower():
+                SESSIONS[session_id]["state"] = "AWAITING_INPUT_GENERAL"
+                return {"type": "text", "content": "What's on your mind?"}
 
-                # 3. Invoke LLM (with 503 fallback across models)
-                llm_client = genai.Client(api_key=api_key)
-                logger.info(f"LLM: Invoking with fallback chain: {GEMINI_FALLBACK_MODELS}")
-                response = await _generate_with_fallback(
-                    llm_client,
-                    GEMINI_FALLBACK_MODELS,
-                    contents=[genai_types.Content(
-                        role="user",
-                        parts=[genai_types.Part(text=user_message)],
-                    )],
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        tools=gemini_tools,
-                        temperature=0,
-                    ),
-                )
+        # STEP 2: Handle Direct execution based on intent (bypassing state) or based on state
+        text_content = intent_data.get("text_content") or user_message
+        target_language = intent_data.get("target_language")
+        source_language = intent_data.get("source_language")
 
-                # 4. Parse response
-                parts         = response.candidates[0].content.parts if response.candidates[0].content else []
-                function_call = None
-                text_response = None
-                for part in parts:
-                    if part.function_call:
-                        function_call = part.function_call
-                        break
-                    if part.text:
-                        text_response = part.text
+        try:
+            if intent == "TRANSLATE_TEXT" or session_state["state"] == "AWAITING_INPUT_TRANSLATE":
+                if not target_language:
+                    return {"type": "text", "content": "Please specify the target language."}
+                # Execute Direct Translation API
+                SESSIONS[session_id]["state"] = "IDLE"
+                return await call_translate_api(text_content, source_language, target_language, headers)
 
-                logger.info(f"LLM Text: '{text_response}'")
-                logger.info(f"LLM Tool Call: {function_call}")
+            if intent == "TTS" or session_state["state"] == "AWAITING_INPUT_TTS":
+                # Execute Direct TTS API
+                SESSIONS[session_id]["state"] = "IDLE"
+                return await call_tts_api(text_content, target_language, headers)
 
-                # 5. Handle tool call
-                if function_call:
-                    tool_name = function_call.name
-                    tool_args = dict(function_call.args) if function_call.args else {}
-                    logger.info(f"Tool: {tool_name} | Args: {json.dumps(tool_args, indent=2)}")
+            if intent == "GENERAL" or session_state["state"] == "AWAITING_INPUT_GENERAL":
+                # Execute Direct LLM Task
+                SESSIONS[session_id]["state"] = "IDLE"
+                return await call_llm_task_api(text_content, headers)
 
-                    try:
-                        call_result = await session.call_tool(tool_name, arguments=tool_args)
-                        result_text = _extract_text_from_tool_result(call_result)
-                        logger.info(f"Backend: Response length = {len(result_text)}")
-                    except Exception as e:
-                        logger.error(f"Backend: Tool failed: {e}")
-                        return {"type": "text", "content": f"Backend Error: {e}"}
+        except Exception as api_err:
+            logger.warning(f"Specific API failed ({type(api_err).__name__}: {api_err}). Falling back to MCP...")
 
-                    job_id = _parse_job_id(result_text)
-                    if job_id:
-                        final_output = await _poll_job(job_id, headers)
-                        if final_output is None:
-                            return {"type": "text", "content": "Backend job failed or timed out."}
-                        return _extract_final_result(final_output)
+        # STEP 3: Fallback 1 - Use MCP dynamically if intent is unknown, complex, or specific API failed
+        logger.info("Proceeding to MCP fallback...")
+        try:
+            async with sse_client(url=MCP_URL, headers=headers) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
 
-                    return {"type": "text", "content": result_text}
+                    mcp_tools = (await session.list_tools()).tools
+                    function_declarations = build_function_declarations(mcp_tools)
+                    gemini_tools = [genai_types.Tool(function_declarations=function_declarations)]
 
-                # 6. Plain text
-                if not text_response or not text_response.strip():
-                    return {"type": "text", "content": "Empty response received. Please try again."}
-                return {"type": "text", "content": text_response}
+                    llm_client = genai.Client(api_key=api_key)
+                    response = await _generate_with_fallback(
+                        llm_client,
+                        GEMINI_FALLBACK_MODELS,
+                        contents=[genai_types.Content(
+                            role="user",
+                            parts=[genai_types.Part(text=user_message)],
+                        )],
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            tools=gemini_tools,
+                            temperature=0,
+                        ),
+                    )
+
+                    parts         = response.candidates[0].content.parts if response.candidates[0].content else []
+                    function_call = None
+                    text_response = None
+                    for part in parts:
+                        if part.function_call:
+                            function_call = part.function_call
+                            break
+                        if part.text:
+                            text_response = part.text
+
+                    if function_call:
+                        tool_name = function_call.name
+                        tool_args = dict(function_call.args) if function_call.args else {}
+                        logger.info(f"MCP Tool: {tool_name} | Args: {json.dumps(tool_args, indent=2)}")
+
+                        try:
+                            call_result = await session.call_tool(tool_name, arguments=tool_args)
+                            result_text = _extract_text_from_tool_result(call_result)
+                        except Exception as e:
+                            logger.error(f"Backend: Tool failed: {e}")
+                            return {"type": "text", "content": f"Backend Error: {e}"}
+
+                        job_id = _parse_job_id(result_text)
+                        if job_id:
+                            final_output = await _poll_job(job_id, headers)
+                            if final_output is None:
+                                raise JobFailedError("Backend job failed or timed out.")
+                            return _extract_final_result(final_output)
+
+                        return {"type": "text", "content": result_text}
+
+                    if not text_response or not text_response.strip():
+                        return {"type": "text", "content": "Empty response received. Please try again."}
+                    return {"type": "text", "content": text_response}
+
+        except Exception as e:
+            raise e # Let the outer block handle MCP connectivity fallback to Gemini
 
     except Exception as e:
         import traceback
@@ -510,8 +652,8 @@ async def run_agent(user_message: str) -> dict:
             logger.warning(f"Quota exhausted. Retry in {secs}s.")
             return {"type": "text", "content": f"⚠️ AI quota exhausted. Please retry in {secs} seconds."}
 
-        # MCP connectivity / server error → fallback
-        mcp_errors = ("ConnectTimeout", "ConnectError", "400", "401", "403", "503", "TimeoutException")
+        # API / MCP connectivity / server error → fallback
+        mcp_errors = ("ConnectTimeout", "ConnectError", "400", "401", "403", "503", "TimeoutException", "JobFailedError")
         if any(x in err_combined for x in mcp_errors):
             logger.warning(f"MCP error ({err_type}) — triggering Gemini fallback.")
             return await _fallback_llm(user_message, api_key)
